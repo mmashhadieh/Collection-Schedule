@@ -525,26 +525,43 @@ main { max-width: 680px; margin: 0 auto; padding: 16px 16px 90px; }
 <!-- EXPORT -->
 <div class="ov" id="m-export"><div class="modal">
   <h3>📤 Google Kalender Export</h3>
-  <p class="sub">Option 1 exportiert alle Termine auf einmal — empfohlen.</p>
-  <div class="sbox" style="margin-bottom:9px">
-    <span class="sn">★</span>
-    <div class="sc">
-      <strong>Alle Termine auf einmal <span style="background:rgba(74,222,128,.15);color:var(--green);border-radius:4px;padding:1px 6px;font-size:.63rem">EMPFOHLEN</span></strong>
-      <p>Lädt .ics Datei herunter — inklusive Erinnerung am Vorabend.</p>
-      <button class="bbtn" style="margin-top:7px;background:rgba(74,222,128,.1);border-color:rgba(74,222,128,.3);color:#86efac" onclick="dlIcs()">⬇️ Termine herunterladen (.ics)</button>
+  <p class="sub" id="expSub">Tippe auf einen Termin um ihn direkt in Google Kalender hinzuzufügen.</p>
+
+  <!-- METHOD TABS -->
+  <div style="display:flex;gap:6px;margin-bottom:14px">
+    <button id="tabLinks" onclick="expTab('links')" style="flex:1;padding:8px;border-radius:8px;font-family:'DM Sans',sans-serif;font-size:.78rem;cursor:pointer;transition:all .15s;background:var(--accent);border:1px solid var(--accent);color:#0f1117;font-weight:600">📎 Einzeln hinzufügen</button>
+    <button id="tabFile" onclick="expTab('file')" style="flex:1;padding:8px;border-radius:8px;font-family:'DM Sans',sans-serif;font-size:.78rem;cursor:pointer;transition:all .15s;background:var(--surf2);border:1px solid var(--bdr);color:var(--muted)">💻 Für PC / Desktop</button>
+  </div>
+
+  <!-- TAB: INDIVIDUAL LINKS (default, works on Android) -->
+  <div id="panelLinks">
+    <div class="banner info" style="margin-bottom:11px">
+      <div class="bn">💡</div>
+      <div class="bb">Tippe auf einen Termin → Google Kalender öffnet sich mit dem Termin bereit zum Speichern → <strong>„Speichern"</strong> tippen.</div>
     </div>
+    <div id="gcalLinks" style="display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto"></div>
   </div>
-  <div id="icsGuide" style="display:none;background:var(--surf2);border:1px solid var(--bdr);border-radius:9px;padding:11px;font-size:.77rem;color:var(--muted);line-height:1.75;margin-bottom:9px">
-    <strong style="color:var(--txt);display:block;margin-bottom:4px">Import in Google Kalender:</strong>
-    1. Öffne <a href="https://calendar.google.com" target="_blank" style="color:var(--accent)">calendar.google.com</a><br>
-    2. ⚙️ Einstellungen → <strong>Importieren &amp; exportieren</strong><br>
-    3. „Datei auswählen" → .ics Datei wählen → <strong>Importieren</strong> ✅
+
+  <!-- TAB: FILE DOWNLOAD (for desktop use) -->
+  <div id="panelFile" style="display:none">
+    <div class="banner warn" style="margin-bottom:11px">
+      <div class="bn">⚠️</div>
+      <div class="bb">Auf Android öffnet Google Calendar heruntergeladene .ics Dateien oft nicht automatisch. Nutze die <strong>„Einzeln hinzufügen"</strong> Methode auf dem Handy.</div>
+    </div>
+    <div style="background:var(--surf2);border:1px solid var(--bdr);border-radius:9px;padding:13px;margin-bottom:10px">
+      <strong style="display:block;font-size:.84rem;margin-bottom:8px">Auf dem PC / Desktop:</strong>
+      <div style="font-size:.78rem;color:var(--muted);line-height:1.85">
+        1. Datei herunterladen<br>
+        2. <a href="https://calendar.google.com" target="_blank" style="color:var(--accent)">calendar.google.com</a> öffnen<br>
+        3. ⚙️ Einstellungen → <strong>Importieren &amp; exportieren</strong><br>
+        4. Datei wählen → <strong>Importieren</strong> ✅
+      </div>
+    </div>
+    <button class="btn pri full" onclick="dlIcs()" style="margin-bottom:8px">⬇️ Alle Termine als .ics herunterladen</button>
+    <div id="dlResult" style="display:none;background:var(--surf2);border:1px solid var(--bdr);border-radius:8px;padding:10px;font-size:.77rem;color:var(--green);margin-top:6px"></div>
   </div>
-  <button class="bbtn" style="font-size:.72rem;color:var(--muted);border-color:var(--bdr);margin-bottom:11px" onclick="toggleIcsGuide()">📖 Wie importiere ich in Google Kalender?</button>
-  <div class="divider"></div>
-  <strong style="font-size:.82rem;display:block;margin-bottom:5px">Oder: Einzelne Termine</strong>
-  <div id="gcalLinks"></div>
-  <button class="bcan" style="width:100%;margin-top:11px;text-align:center" onclick="M.close('export')">Schließen</button>
+
+  <button class="bcan" style="width:100%;margin-top:12px;text-align:center" onclick="M.close('export')">Schließen</button>
 </div></div>
 
 <!-- INSTALL HELP -->
@@ -991,23 +1008,65 @@ document.getElementById('icalFile').addEventListener('change',()=>{document.getE
 //  GOOGLE CALENDAR EXPORT
 // ═══════════════════════════════════════════
 
-function buildIcs(events,name){
+// Shift a date string back by one day (for "day before" calendar entries)
+function prevDay(s){
+  const d=pd(s);
+  d.setDate(d.getDate()-1);
+  return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+}
+
+// Build a clean Google Calendar URL — event is on the day BEFORE collection
+function gcalUrl(e){
+  const t=TY[e.type]||TY.r;
+  const cfg=DB.cfg();
+  const loc=[cfg.address,cfg.city].filter(Boolean).join(', ');
+  const collectionDate=fd(e.date); // human-readable collection date for description
+  const title=t.label+' rausstellen (Abholung morgen)';
+  const desc='Tonne heute Abend rausstellen!\nAbholung: '+collectionDate+'\nTonne bis 6:00 Uhr morgens an die Strasse stellen.';
+  // Event sits on the day before collection, all-day
+  const start=prevDay(e.date);
+  const end=icd(e.date); // end = collection day (exclusive for all-day)
+  const params=new URLSearchParams({
+    action:'TEMPLATE',
+    text: title,
+    dates: start+'/'+end,
+    details: desc,
+  });
+  if(loc) params.set('location', loc);
+  return 'https://calendar.google.com/calendar/render?'+params.toString();
+}
+
+// Build ICS — events on the day BEFORE collection
+function buildIcs(events, profileName){
+  const safeName = profileName.replace(/[^\x20-\x7E]/g,'').trim() || 'Muell';
   const lines=[
-    'BEGIN:VCALENDAR','VERSION:2.0',`PRODID:-//Muell-Kalender//DE`,
-    'CALSCALE:GREGORIAN','METHOD:PUBLISH',
-    `X-WR-CALNAME:Mülltermine ${name}`,'X-WR-TIMEZONE:Europe/Berlin',
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Muell-Kalender//DE',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-CALNAME:Muelltermine '+safeName,
+    'X-WR-TIMEZONE:Europe/Berlin',
   ];
   events.forEach((e,i)=>{
     const t=TY[e.type]||TY.r;
+    const collectionDate=fd(e.date);
+    const summary=t.label+' rausstellen (Abholung morgen)';
+    const desc='Tonne heute Abend rausstellen! Abholung: '+collectionDate+'. Tonne bis 6:00 Uhr morgens an die Strasse stellen.';
     lines.push(
-      'BEGIN:VEVENT',`UID:mk-${e.date}-${e.type}-${i}@app`,
-      `DTSTART;VALUE=DATE:${icd(e.date)}`,`DTEND;VALUE=DATE:${nd(e.date)}`,
-      `SUMMARY:${t.icon} ${t.label} rausstellen`,
-      `DESCRIPTION:${t.label} rausstellen! Tonne bis 6:00 Uhr an die Strasse.`,
-      'STATUS:CONFIRMED','TRANSP:TRANSPARENT',
-      'BEGIN:VALARM','ACTION:DISPLAY',
-      `DESCRIPTION:Erinnerung: ${t.label} morgen rausstellen!`,
-      'TRIGGER:-PT14H','END:VALARM',
+      'BEGIN:VEVENT',
+      'UID:mk-'+e.date+'-'+e.type+'-'+i+'@muell-kalender',
+      'DTSTART;VALUE=DATE:'+prevDay(e.date),   // day before collection
+      'DTEND;VALUE=DATE:'+icd(e.date),          // ends on collection day
+      'SUMMARY:'+summary,
+      'DESCRIPTION:'+desc,
+      'STATUS:CONFIRMED',
+      'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Jetzt Tonne rausstellen! Abholung morgen frueh.',
+      'TRIGGER:PT18H', // 18:00 on the day before = evening reminder
+      'END:VALARM',
       'END:VEVENT'
     );
   });
@@ -1015,34 +1074,41 @@ function buildIcs(events,name){
   return lines.join('\r\n');
 }
 
+
 function dlIcs(){
-  const pid=DB.activeId(),profile=me();
+  const pid=DB.activeId(), profile=me();
   const events=DB.events(pid).filter(e=>du(e.date)>=0).sort((a,b)=>a.date.localeCompare(b.date));
-  if(!events.length){toast('⚠️ Keine Termine vorhanden.');return;}
-  const blob=new Blob([buildIcs(events,profile?.name||'')],{type:'text/calendar;charset=utf-8'});
+  if(!events.length){toast('Keine Termine vorhanden.');return;}
+  const content=buildIcs(events, profile?.name||'');
+  const blob=new Blob([content],{type:'text/calendar;charset=utf-8'});
+  const fname='muell-'+(profile?.name||'kalender').split(' ')[0].toLowerCase()+'-'+new Date().getFullYear()+'.ics';
+  // Use <a download> method
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
-  a.download=`muell-${(profile?.name||'kalender').split(' ')[0].toLowerCase()}-${new Date().getFullYear()}.ics`;
+  a.download=fname;
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(a.href);
-  document.getElementById('icsGuide').style.display='block';
-  toast(`✅ ${events.length} Termine exportiert!`);
+  setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(a.href);},1000);
+  const r=document.getElementById('dlResult');
+  if(r){r.style.display='block';r.textContent='✅ '+events.length+' Termine als '+fname+' heruntergeladen.';}
+  toast('✅ '+events.length+' Termine exportiert!');
 }
 
-function gcalUrl(e){
-  const t=TY[e.type]||TY.r,cfg=DB.cfg();
-  const loc=encodeURIComponent([cfg.address,cfg.city].filter(Boolean).join(', '));
-  const txt=encodeURIComponent(`${t.icon} ${t.label} rausstellen`);
-  const det=encodeURIComponent(`${t.label} rausstellen! Tonne bis 6:00 Uhr an die Strasse.`);
-  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${txt}&dates=${icd(e.date)}/${nd(e.date)}&details=${det}${loc?'&location='+loc:''}`;
+function expTab(tab){
+  const isLinks=tab==='links';
+  document.getElementById('panelLinks').style.display=isLinks?'block':'none';
+  document.getElementById('panelFile').style.display=isLinks?'none':'block';
+  document.getElementById('tabLinks').style.cssText=isLinks
+    ?'flex:1;padding:8px;border-radius:8px;font-family:inherit;font-size:.78rem;cursor:pointer;background:var(--accent);border:1px solid var(--accent);color:#0f1117;font-weight:600'
+    :'flex:1;padding:8px;border-radius:8px;font-family:inherit;font-size:.78rem;cursor:pointer;background:var(--surf2);border:1px solid var(--bdr);color:var(--muted)';
+  document.getElementById('tabFile').style.cssText=isLinks
+    ?'flex:1;padding:8px;border-radius:8px;font-family:inherit;font-size:.78rem;cursor:pointer;background:var(--surf2);border:1px solid var(--bdr);color:var(--muted)'
+    :'flex:1;padding:8px;border-radius:8px;font-family:inherit;font-size:.78rem;cursor:pointer;background:var(--accent);border:1px solid var(--accent);color:#0f1117;font-weight:600';
 }
 
-function toggleIcsGuide(){
-  const el=document.getElementById('icsGuide');
-  el.style.display=el.style.display==='none'?'block':'none';
-}
+// Kept for backward compat (old toggle button)
+function toggleIcsGuide(){}
+
 
 // ═══════════════════════════════════════════
 //  ROTATION
@@ -1280,18 +1346,38 @@ const M = {
 function openExportModal(){
   const pid=DB.activeId();
   const events=DB.events(pid).filter(e=>du(e.date)>=0).sort((a,b)=>a.date.localeCompare(b.date));
-  document.getElementById('icsGuide').style.display='none';
-  document.getElementById('gcalLinks').innerHTML=!events.length
-    ?'<div style="font-size:.78rem;color:var(--muted)">Keine Termine vorhanden.</div>'
-    :events.map(e=>{
-      const t=TY[e.type]||TY.r,d=pd(e.date),days=du(e.date);
-      const when=days===0?'Heute':days===1?'Morgen':`${d.getDate()}. ${MO[d.getMonth()]}`;
+
+  // Reset to links tab
+  expTab('links');
+
+  const el=document.getElementById('gcalLinks');
+  if(!events.length){
+    el.innerHTML='<div style="font-size:.78rem;color:var(--muted);padding:8px 0">Keine kommenden Termine vorhanden.</div>';
+  } else {
+    el.innerHTML=events.map(e=>{
+      const t=TY[e.type]||TY.r;
+      const collDay=pd(e.date);
+      // Reminder day = day before
+      const remDate=new Date(collDay);remDate.setDate(remDate.getDate()-1);
+      const remStr=remDate.getDate()+'. '+MO[remDate.getMonth()]+' '+remDate.getFullYear();
+      const days=du(e.date);
+      const urgColor=days<=1?'#f87171':days<=3?'#fb923c':'var(--muted)';
       return `<a href="${gcalUrl(e)}" target="_blank" class="exlink">
-        <span style="font-size:1.2rem">${t.icon}</span>
-        <span style="flex:1"><b style="display:block;font-size:.81rem">${t.label}</b><span style="color:var(--muted);font-size:.69rem">${when} · ${WDF[d.getDay()]}</span></span>
-        <span style="font-size:.7rem;color:#7ab3f7">Google →</span>
+        <span style="font-size:1.25rem;flex-shrink:0">${t.icon}</span>
+        <span style="flex:1;min-width:0">
+          <span style="display:block;font-weight:600;font-size:.83rem">${t.label} rausstellen</span>
+          <span style="font-size:.7rem;color:var(--muted)">
+            Erinnerung: <span style="color:${urgColor}">${remStr} (${WDF[remDate.getDay()]})</span>
+            · Abholung: ${collDay.getDate()}. ${MO[collDay.getMonth()]}
+          </span>
+        </span>
+        <span style="flex-shrink:0;background:#4285F4;color:#fff;border-radius:6px;padding:4px 9px;font-size:.69rem;font-weight:600">+ Google</span>
       </a>`;
     }).join('');
+  }
+
+  const dlR=document.getElementById('dlResult');
+  if(dlR) dlR.style.display='none';
   document.getElementById('m-export').classList.add('open');
 }
 
