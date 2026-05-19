@@ -1,2 +1,0 @@
-# Collection-Schedule
-Müll-Kalender
